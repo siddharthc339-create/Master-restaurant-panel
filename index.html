@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>অ্যাডমিন প্যানেল | খিদে লাগছে</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;600;700&display=swap');
+        body { font-family: 'Hind Siliguri', sans-serif; background-color: #f3f4f6; }
+        .sidebar-active { border-left: 4px solid #ef4444; background: #fee2e2; color: #b91c1c; }
+        .hidden-section { display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- Alarm Sound -->
+    <audio id="order-sound" preload="auto" loop>
+        <source src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" type="audio/mpeg">
+    </audio>
+
+    <!-- New Order Notification Bar -->
+    <div id="alarm-overlay" class="hidden fixed top-0 left-0 w-full bg-green-600 text-white p-4 z-[200] flex justify-between items-center shadow-lg">
+        <p class="font-bold flex items-center gap-2"><i class="fas fa-utensils animate-bounce"></i> নতুন অর্ডার এসেছে!</p>
+        <button onclick="stopAlarm()" class="bg-white text-green-600 px-6 py-2 rounded-full font-black text-sm">অর্ডার দেখুন</button>
+    </div>
+
+    <!-- Login/Selection Screen -->
+    <div id="login-screen" class="fixed inset-0 bg-gray-900 flex items-center justify-center z-50 px-4">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md">
+            <h2 class="text-3xl font-bold text-center text-red-600 mb-2">মাস্টার প্যানেল</h2>
+            <p class="text-center text-gray-500 mb-6 italic">যেকোনো রেস্টুরেন্ট ম্যানেজ করুন</p>
+            
+            <div id="res-selector-area">
+                <label class="block text-sm font-bold mb-2">রেস্টুরেন্ট আইডি দিয়ে প্রবেশ করুন:</label>
+                <input type="text" id="admin-res-id" placeholder="যেমন: RES101" class="w-full p-4 mb-4 border rounded-xl outline-none focus:ring-2 focus:ring-red-500">
+                <button onclick="accessRestaurant()" class="w-full bg-red-600 text-white py-4 rounded-xl font-bold text-lg hover:bg-red-700 mb-4">ওপেন প্যানেল</button>
+                
+                <div class="relative flex py-5 items-center">
+                    <div class="flex-grow border-t border-gray-300"></div>
+                    <span class="flex-shrink mx-4 text-gray-400 text-sm">অথবা নতুন যোগ করুন</span>
+                    <div class="flex-grow border-t border-gray-300"></div>
+                </div>
+
+                <button onclick="toggleNewResForm()" class="w-full border-2 border-red-600 text-red-600 py-3 rounded-xl font-bold hover:bg-red-50">নতুন রেস্টুরেন্ট রেজিস্টার</button>
+            </div>
+
+            <!-- New Restaurant Form -->
+            <div id="new-res-form" class="hidden">
+                <input type="text" id="new-res-name" placeholder="রেস্টুরেন্টের নাম" class="w-full p-3 mb-3 border rounded-lg">
+                <input type="text" id="new-res-id" placeholder="ইউনিক আইডি (যেমন: RES200)" class="w-full p-3 mb-3 border rounded-lg">
+                <input type="number" id="new-res-phone" placeholder="মোবাইল নম্বর" class="w-full p-3 mb-3 border rounded-lg">
+                <div class="flex gap-2">
+                    <button onclick="createNewRestaurant()" class="flex-1 bg-green-600 text-white py-3 rounded-lg font-bold">সেভ করুন</button>
+                    <button onclick="toggleNewResForm()" class="flex-1 bg-gray-200 py-3 rounded-lg font-bold">বাতিল</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div id="main-content" class="hidden min-h-screen flex flex-col md:flex-row">
+        <!-- Sidebar -->
+        <div class="w-full md:w-64 bg-white shadow-md z-10">
+            <div class="p-6 border-b bg-red-50">
+                <h1 id="display-res-name" class="text-xl font-black text-red-600 uppercase italic">LOADING...</h1>
+                <p id="display-res-id" class="text-xs text-gray-500 font-bold"></p>
+                <button onclick="backToAdmin()" class="mt-2 text-[10px] bg-red-600 text-white px-2 py-1 rounded">Switch Restaurant</button>
+            </div>
+            <nav class="mt-4">
+                <button onclick="showSection('dashboard')" id="btn-dashboard" class="nav-btn w-full text-left px-6 py-4 flex items-center gap-3 sidebar-active"><i class="fas fa-chart-pie"></i> ড্যাশবোর্ড</button>
+                <button onclick="showSection('orders')" id="btn-orders" class="nav-btn w-full text-left px-6 py-4 flex items-center gap-3 text-gray-700"><i class="fas fa-shopping-basket"></i> অর্ডারসমূহ</button>
+                <button onclick="showSection('menu')" id="btn-menu" class="nav-btn w-full text-left px-6 py-4 flex items-center gap-3 text-gray-700"><i class="fas fa-utensils"></i> খাবারের মেনু</button>
+            </nav>
+        </div>
+
+        <main class="flex-1 p-4 md:p-8">
+            <!-- Dashboard -->
+            <section id="sec-dashboard">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border-b-4 border-red-500">
+                        <p class="text-gray-400 text-xs font-bold uppercase">মোট বিক্রি</p>
+                        <p class="text-3xl font-black text-gray-800" id="stat-res-revenue">৳ 0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border-b-4 border-blue-500">
+                        <p class="text-gray-400 text-xs font-bold uppercase">মোট অর্ডার</p>
+                        <p class="text-3xl font-black text-gray-800" id="stat-res-orders">0</p>
+                    </div>
+                </div>
+                <div class="bg-blue-50 p-4 rounded-xl border border-blue-200">
+                    <p class="text-blue-700 text-sm italic">অ্যাডমিন মোড সক্রিয়: আপনি এখন এই রেস্টুরেন্টের সব কিছু পরিবর্তন করতে পারবেন।</p>
+                </div>
+            </section>
+
+            <!-- Orders -->
+            <section id="sec-orders" class="hidden-section">
+                <h2 class="text-2xl font-black mb-6">সাম্প্রতিক অর্ডার</h2>
+                <div id="res-orders-list" class="grid gap-4"></div>
+            </section>
+
+            <!-- Menu -->
+            <section id="sec-menu" class="hidden-section">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-black">মেনু ম্যানেজমেন্ট</h2>
+                    <button onclick="addMenuItem()" id="add-item-btn" class="bg-red-600 text-white px-6 py-2 rounded-xl font-bold text-sm">+ নতুন খাবার যোগ করুন</button>
+                </div>
+                <div class="bg-white rounded-2xl shadow-sm border overflow-hidden">
+                    <table class="w-full text-left">
+                        <thead class="bg-gray-50 border-b">
+                            <tr>
+                                <th class="p-4 text-xs font-bold uppercase">ছবি</th>
+                                <th class="p-4 text-xs font-bold uppercase">খাবারের নাম</th>
+                                <th class="p-4 text-xs font-bold uppercase">মূল্য</th>
+                                <th class="p-4 text-xs font-bold uppercase text-right">অ্যাকশন</th>
+                            </tr>
+                        </thead>
+                        <tbody id="menu-table-body"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyD_TytbX1kd4SKQ5uHZfd5XVGwdw0gzUOE",
+            authDomain: "feeling-hungry-102a9.firebaseapp.com",
+            databaseURL: "https://feeling-hungry-102a9-default-rtdb.firebaseio.com",
+            projectId: "feeling-hungry-102a9",
+            storageBucket: "feeling-hungry-102a9.firebasestorage.app",
+            messagingSenderId: "736201265500",
+            appId: "1:736201265500:web:7b7064b314247c02ad7199"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const IMGBB_API_KEY = "9aeaf734174c80c66653f42c4537797f";
+
+        let currentRes = null;
+        let lastOrderCount = 0;
+
+        // রেস্টুরেন্ট আইডি দিয়ে সরাসরি ঢোকা
+        function accessRestaurant() {
+            const idNo = document.getElementById('admin-res-id').value.trim();
+            if(!idNo) return alert("আইডি দিন!");
+
+            db.ref('restaurants').once('value', snap => {
+                const restaurants = snap.val();
+                let foundRes = null;
+                
+                for (let key in restaurants) {
+                    if (restaurants[key].idNo === idNo) {
+                        foundRes = { ...restaurants[key], fireKey: key };
+                        break;
+                    }
+                }
+
+                if (foundRes) {
+                    currentRes = foundRes;
+                    localStorage.setItem('admin_session', JSON.stringify(currentRes));
+                    startSession();
+                } else {
+                    alert("এই আইডিতে কোনো রেস্টুরেন্ট পাওয়া যায়নি! আগে রেজিস্টার করুন।");
+                }
+            });
+        }
+
+        // নতুন রেস্টুরেন্ট তৈরি করা
+        function createNewRestaurant() {
+            const name = document.getElementById('new-res-name').value;
+            const idNo = document.getElementById('new-res-id').value;
+            const phone = document.getElementById('new-res-phone').value;
+
+            if(!name || !idNo || !phone) return alert("সব তথ্য দিন!");
+
+            const newResData = {
+                name: name,
+                idNo: idNo,
+                phone: phone,
+                address: "Added by Admin",
+                status: "APPROVED"
+            };
+
+            db.ref('restaurants').push(newResData).then(() => {
+                alert("রেস্টুরেন্ট তৈরি হয়েছে! এখন আইডি দিয়ে লগইন করুন।");
+                toggleNewResForm();
+            });
+        }
+
+        function toggleNewResForm() {
+            document.getElementById('res-selector-area').classList.toggle('hidden');
+            document.getElementById('new-res-form').classList.toggle('hidden');
+        }
+
+        function startSession() {
+            const session = localStorage.getItem('admin_session');
+            if (session) {
+                currentRes = JSON.parse(session);
+                document.getElementById('login-screen').classList.add('hidden');
+                document.getElementById('main-content').classList.remove('hidden');
+                document.getElementById('display-res-name').innerText = currentRes.name;
+                document.getElementById('display-res-id').innerText = "관리 ID: " + currentRes.idNo;
+                loadResData();
+            }
+        }
+
+        function loadResData() {
+            // অর্ডার লোড করা
+            db.ref('orders').on('value', snap => {
+                const allOrders = snap.val() || {};
+                const filteredOrders = {};
+                Object.keys(allOrders).forEach(id => {
+                    // রেস্টুরেন্টের নাম অনুযায়ী ফিল্টার
+                    if(allOrders[id].restaurantName === currentRes.name) {
+                        filteredOrders[id] = allOrders[id];
+                    }
+                });
+                
+                if(Object.keys(filteredOrders).length > lastOrderCount && lastOrderCount !== 0) startAlarm();
+                lastOrderCount = Object.keys(filteredOrders).length;
+                renderOrders(filteredOrders);
+            });
+
+            // মেনু লোড করা
+            db.ref(`menus/${currentRes.idNo}`).on('value', snap => {
+                renderMenu(snap.val() || {});
+            });
+        }
+
+        function renderOrders(orders) {
+            const container = document.getElementById('res-orders-list');
+            let revenue = 0; container.innerHTML = "";
+            const keys = Object.keys(orders).reverse();
+            
+            keys.forEach(id => {
+                const order = orders[id];
+                if(order.status === 'DELIVERED') revenue += parseFloat(order.total);
+                container.innerHTML += `
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border flex justify-between items-center">
+                        <div>
+                            <p class="text-xs font-bold text-gray-400">#${id.slice(-6)}</p>
+                            <h3 class="font-black text-gray-800">${order.items ? order.items.map(i => i.name).join(', ') : 'অর্ডার'}</h3>
+                            <p class="text-sm font-bold text-red-600">৳ ${order.total}</p>
+                            <span class="text-[10px] bg-gray-100 px-2 py-1 rounded font-bold">${order.status}</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="updateStatus('${id}', 'PREPARING')" class="bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold">Accept</button>
+                            <button onclick="updateStatus('${id}', 'DELIVERED')" class="bg-green-600 text-white px-3 py-2 rounded-lg text-xs font-bold">Done</button>
+                        </div>
+                    </div>`;
+            });
+            document.getElementById('stat-res-revenue').innerText = '৳ ' + revenue;
+            document.getElementById('stat-res-orders').innerText = Object.keys(orders).length;
+        }
+
+        function renderMenu(menuData) {
+            const container = document.getElementById('menu-table-body');
+            container.innerHTML = "";
+            Object.keys(menuData).forEach(id => {
+                const item = menuData[id];
+                container.innerHTML += `
+                    <tr class="border-b">
+                        <td class="p-4"><img src="${item.image}" class="w-12 h-12 rounded-lg object-cover bg-gray-50"></td>
+                        <td class="p-4 font-bold text-gray-800">${item.name}</td>
+                        <td class="p-4 font-black text-red-600">৳${item.price}</td>
+                        <td class="p-4 text-right">
+                            <button onclick="deleteMenuItem('${id}')" class="text-red-400 hover:text-red-600"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>`;
+            });
+        }
+
+        async function addMenuItem() {
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.accept = 'image/*';
+            fileInput.onchange = async () => {
+                const file = fileInput.files[0];
+                const name = prompt("খাবারের নাম:");
+                const price = prompt("মূল্য (৳):");
+                if(!file || !name || !price) return;
+
+                const btn = document.getElementById('add-item-btn');
+                btn.innerText = "আপলোড হচ্ছে...";
+                
+                const formData = new FormData();
+                formData.append('image', file);
+                try {
+                    const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, { method: 'POST', body: formData });
+                    const result = await res.json();
+                    if(result.success) {
+                        db.ref(`menus/${currentRes.idNo}`).push({
+                            name: name, price: price, image: result.data.url
+                        });
+                    }
+                } catch (e) { alert("Error!"); }
+                btn.innerText = "+ নতুন খাবার যোগ করুন";
+            };
+            fileInput.click();
+        }
+
+        function deleteMenuItem(itemId) {
+            if(confirm("মুছে ফেলতে চান?")) db.ref(`menus/${currentRes.idNo}/${itemId}`).remove();
+        }
+
+        function updateStatus(orderId, status) {
+            db.ref(`orders/${orderId}`).update({ status: status });
+        }
+
+        function showSection(id) {
+            document.querySelectorAll('main section').forEach(s => s.classList.add('hidden-section'));
+            document.getElementById('sec-'+id).classList.remove('hidden-section');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('sidebar-active'));
+            document.getElementById('btn-'+id).classList.add('sidebar-active');
+        }
+
+        function startAlarm() {
+            document.getElementById('alarm-overlay').classList.remove('hidden');
+            document.getElementById('order-sound').play().catch(e => {});
+        }
+
+        function stopAlarm() {
+            document.getElementById('alarm-overlay').classList.add('hidden');
+            document.getElementById('order-sound').pause();
+            showSection('orders');
+        }
+
+        function backToAdmin() {
+            localStorage.removeItem('admin_session');
+            location.reload();
+        }
+
+        window.onload = startSession;
+    </script>
+</body>
+</html>
